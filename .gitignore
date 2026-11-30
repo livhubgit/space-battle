@@ -67,3 +67,9 @@ vcpkg_installed/
 Testing/
 .cache/
 src/tests.cpp
+
+
+# Python
+.venv/
+__pycache__/
+*.pyc
