@@ -15,14 +15,25 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(googletest)
 
+# ---------- JSON ----------
+FetchContent_Declare(
+    json 
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    )
+FetchContent_MakeAvailable(json)
 
 # ---------- Генерация адаптеров ----------
 
 # 1. Выбираем Python для генератора: сначала venv проекта, иначе системный.
+set(_VENV_PYTHON "")
 if(WIN32)
-    set(_VENV_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
+    if(EXISTS "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
+        set(_VENV_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
+    elseif(EXISTS "${CMAKE_SOURCE_DIR}/.venv/bin/python.exe")
+        set(_VENV_PYTHON "${CMAKE_SOURCE_DIR}/.venv/bin/python.exe")
+        endif()
 else()
-    set(_VENV_PYTHON "${CMAKE_SOURCE_DIR}/.venv/bin/python")
+    set(_VENV_PYTHON "${CMAKE_SOURCE_DIR}/.venv/bin/python")    
 endif()
 
 if(EXISTS "${_VENV_PYTHON}")
@@ -134,11 +145,26 @@ add_library(
   src/commands/StartCommand.cpp
   src/commands/HardStopCommand.cpp
   src/commands/SoftStopCommand.cpp
+  src/message_endpoint/IncomingMessage.cpp
+  src/message_endpoint/GameRegistry.cpp
+  src/message_endpoint/Endpoint.cpp
+  src/message_endpoint/InterpretCommand.cpp
+  src/message_endpoint/KafkaConsumerAdapter.cpp
 )
 # PUBLIC: пути include нужны и самой библиотеке, и тем, кто её линкует (тестам).
 #  - ${GENERATED_DIR} позволяет писать #include "adapters/MovableAdapter.h"
 #  - src позволяет писать #include "Movable.h", "Ioc/Ioc.h" и т.д.
 target_include_directories(space_battle PUBLIC ${GENERATED_DIR} src)
+
+find_package(Threads REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(RDKAFKA_CPP REQUIRED IMPORTED_TARGET rdkafka++)
+
+target_link_libraries(space_battle PUBLIC
+    PkgConfig::RDKAFKA_CPP
+    nlohmann_json::nlohmann_json
+    Threads::Threads)
+
 
 
 # ---------- Тесты ----------
@@ -152,6 +178,7 @@ add_executable(
   tests/test_adapter_bridge.cpp       # адаптеры + стратегия "Adapter" через IoC
   tests/test_adapter_generator.cpp    # запускает сам скрипт-генератор
   tests/test_actor_threads.cpp
+  tests/test_messages_endpoint.cpp
 )
 
 # Передаём в тесты пути как макросы препроцессора. Тест генератора запускает
@@ -163,8 +190,9 @@ target_compile_definitions(space_battle_tests PRIVATE
   ADAPTER_GEN_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
 )
 
+add_executable(game_server src/game_server.cpp)
+target_link_libraries(game_server PRIVATE space_battle)
 
-find_package(Threads REQUIRED)
 target_link_libraries(space_battle_tests space_battle GTest::gmock_main Threads::Threads)
 
 include(GoogleTest)

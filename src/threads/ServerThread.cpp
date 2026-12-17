@@ -2,6 +2,7 @@
 #include <exception>
 #include <any>
 #include <vector>
+#include <iostream>
 
 #include "ServerThread.h"
 #include "Ioc/Ioc.h"
@@ -25,6 +26,7 @@ ServerThread::ServerThread(std::shared_ptr<BlockingQueue> queue) : m_q(std::move
         }
         catch (const std::exception &e)
         {
+            std::cerr << "[game thread] " << e.what() << "\n";
             try
             {
                 Ioc::Resolve<CommandPtr>("HandleException",
