@@ -4,6 +4,7 @@ project(SpaceBattle)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# ---------- Google Test ----------
 include(FetchContent)
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
@@ -14,12 +15,97 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(googletest)
 
+
+# ---------- Генерация адаптеров ----------
+
+# 1. Выбираем Python для генератора: сначала venv проекта, иначе системный.
+if(WIN32)
+    set(_VENV_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
+else()
+    set(_VENV_PYTHON "${CMAKE_SOURCE_DIR}/.venv/bin/python")
+endif()
+
+if(EXISTS "${_VENV_PYTHON}")
+    set(ADAPTER_PYTHON "${_VENV_PYTHON}")
+else()
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(ADAPTER_PYTHON "${Python3_EXECUTABLE}")
+endif()
+
+# 2. Проверяем, что установлен cxxheaderparser. Если нет, останавливаемся сразу
+#    при конфигурации, а не посреди сборки с непонятной ошибкой.
+execute_process(
+    COMMAND "${ADAPTER_PYTHON}" -c "import cxxheaderparser"
+    RESULT_VARIABLE _cxx_ok
+    OUTPUT_QUIET ERROR_QUIET)
+if(NOT _cxx_ok EQUAL 0)
+    message(FATAL_ERROR
+        "cxxheaderparser is not installed for ${ADAPTER_PYTHON}\n"
+        "Fix: python -m venv .venv && .venv/bin/python -m pip install cxxheaderparser\n"
+        "     (on Windows: .venv\\Scripts\\python.exe -m pip install cxxheaderparser)")
+endif()
+
+# 3. Список интерфейсов, для которых генерируются адаптеры.
+#    Имя = имя файла src/<Имя>.h = имя класса (без префикса 'I').
+#    После добавления имени дополнить и RegisterAdapters.cpp (include + entry).
+set(ADAPTER_INTERFACES
+    Movable
+    Rotable
+    FuelConsumable
+    VelocityChangeable
+    Finishable
+)
+
+# 4. Из списка вычисляем три списка путей:
+#    - исходные заголовки интерфейсов (вход генератора);
+#    - сгенерированные .cpp и .h (выход генератора).
+#    Сгенерированные файлы лежат в папке сборки, а не в исходниках.
+set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(ADAPTER_HEADERS   "")
+set(GENERATED_SOURCES "")
+set(GENERATED_HEADERS "")
+foreach(name IN LISTS ADAPTER_INTERFACES)
+    list(APPEND ADAPTER_HEADERS   "${CMAKE_CURRENT_SOURCE_DIR}/src/${name}.h")
+    list(APPEND GENERATED_SOURCES "${GENERATED_DIR}/adapters/${name}Adapter.cpp")
+    list(APPEND GENERATED_HEADERS "${GENERATED_DIR}/adapters/${name}Adapter.h")
+endforeach()
+
+# 5. Правило генерации: «чтобы получить OUTPUT, выполни COMMAND».
+#    - OUTPUT перечисляет и .cpp, и .h: так сборочная система знает, что оба
+#      создаёт генератор, и запускает его до компиляции (важно для Ninja).
+#    - DEPENDS: если изменился интерфейс или сам скрипт, генерация повторится.
+#    - VERBATIM: корректное экранирование путей с пробелами.
+add_custom_command(
+    OUTPUT ${GENERATED_SOURCES} ${GENERATED_HEADERS}
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${GENERATED_DIR}/adapters"
+    COMMAND "${ADAPTER_PYTHON}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_adapters.py"
+            "${GENERATED_DIR}/adapters"
+            ${ADAPTER_HEADERS}
+    DEPENDS ${ADAPTER_HEADERS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_adapters.py"
+    COMMENT "Generating adapter classes from interfaces"
+    VERBATIM
+)
+
+# 6. Явная команда «clear» из задания: удаляет сгенерированные файлы.
+#    Запуск: cmake --build . --target clean_generated
+#    (обычный target clean тоже их удаляет, это просто отдельная кнопка)
+add_custom_target(clean_generated
+    COMMAND ${CMAKE_COMMAND} -E remove_directory "${GENERATED_DIR}"
+    COMMENT "Removing generated adapter files")
+# ---------------------------------------
+
+# ---------- Библиотека проекта ----------
+# Сюда входят обычные исходники и сгенерированные адаптеры.
+# Генерированные файлы указаны как исходники, поэтому генерация запускается
+# автоматически перед сборкой библиотеки.
 add_library(
-  space_battle 
-  src/Move.cpp 
-  src/Rotate.cpp 
-  src/CommandProcessor.cpp 
-  src/ExceptionHandlerStore.cpp 
+  space_battle
+  src/Move.cpp
+  src/Rotate.cpp
+  src/CommandProcessor.cpp
+  src/ExceptionHandlerStore.cpp
   src/commands/ExceptionToLogCommand.cpp
   src/commands/PutInQueueCommand.cpp
   src/commands/RepeatCommand.cpp
@@ -30,7 +116,7 @@ add_library(
   src/commands/MacroCommand.cpp
   src/commands/LineMoveCommand.cpp
   src/commands/ChangeVelocityCommand.cpp
-  src/commands/RotateWithVelocityCommand.cpp  
+  src/commands/RotateWithVelocityCommand.cpp
   src/Ioc/Ioc.cpp
   src/Ioc/UpdateIocResolveDependencyStrategyCommand.cpp
   src/scope/InitCommand.cpp
@@ -40,19 +126,37 @@ add_library(
   src/scope/DependencyResolver.cpp
   src/scope/NewScopeCommand.cpp
   src/scope/SetCurrentScopeByIdCommand.cpp
+  src/adapters/RegisterAdapters.cpp   # ручная таблица адаптеров
+  ${GENERATED_SOURCES}                # сгенерированные .cpp
+  ${GENERATED_HEADERS}                # сгенерированные .h
 )
-target_include_directories(space_battle PUBLIC src)
+# PUBLIC: пути include нужны и самой библиотеке, и тем, кто её линкует (тестам).
+#  - ${GENERATED_DIR} позволяет писать #include "adapters/MovableAdapter.h"
+#  - src позволяет писать #include "Movable.h", "Ioc/Ioc.h" и т.д.
+target_include_directories(space_battle PUBLIC ${GENERATED_DIR} src)
 
 
-
+# ---------- Тесты ----------
 enable_testing()
 add_executable(
-  space_battle_tests 
-  tests/test_move_rotate.cpp 
+  space_battle_tests
+  tests/test_move_rotate.cpp
   tests/test_cmd_exception_to_log.cpp
   tests/test_macrocommand.cpp
   tests/test_ioc.cpp
-  )
+  tests/test_adapter_bridge.cpp       # адаптеры + стратегия "Adapter" через IoC
+  tests/test_adapter_generator.cpp    # запускает сам скрипт-генератор
+)
+
+# Передаём в тесты пути как макросы препроцессора. Тест генератора запускает
+# python со скриптом и читает заголовки интерфейсов из src.
+target_compile_definitions(space_battle_tests PRIVATE
+  ADAPTER_GEN_PYTHON="${ADAPTER_PYTHON}"
+  ADAPTER_GEN_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_adapters.py"
+  ADAPTER_GEN_HEADERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src"
+  ADAPTER_GEN_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+)
+
 
 find_package(Threads REQUIRED)
 target_link_libraries(space_battle_tests space_battle GTest::gmock_main Threads::Threads)
