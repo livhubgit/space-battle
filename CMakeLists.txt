@@ -129,6 +129,11 @@ add_library(
   src/adapters/RegisterAdapters.cpp   # ручная таблица адаптеров
   ${GENERATED_SOURCES}                # сгенерированные .cpp
   ${GENERATED_HEADERS}                # сгенерированные .h
+  src/threads/BlockingQueue.cpp
+  src/threads/ServerThread.cpp
+  src/commands/StartCommand.cpp
+  src/commands/HardStopCommand.cpp
+  src/commands/SoftStopCommand.cpp
 )
 # PUBLIC: пути include нужны и самой библиотеке, и тем, кто её линкует (тестам).
 #  - ${GENERATED_DIR} позволяет писать #include "adapters/MovableAdapter.h"
@@ -146,6 +151,7 @@ add_executable(
   tests/test_ioc.cpp
   tests/test_adapter_bridge.cpp       # адаптеры + стратегия "Adapter" через IoC
   tests/test_adapter_generator.cpp    # запускает сам скрипт-генератор
+  tests/test_actor_threads.cpp
 )
 
 # Передаём в тесты пути как макросы препроцессора. Тест генератора запускает
