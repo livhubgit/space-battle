@@ -81,3 +81,47 @@ flowchart LR
     class web,agent,gw,agw,users,tour,battles,rating,replay,notif cont
     class usersdb,tourdb,battlesdb,ratingdb,replaystore,notifdb db
     class mailsvc ext
+
+```
+
+
+```mermaid
+flowchart LR
+    agw["Шлюз агентов"]
+    game["Игровой сервер<br/>[C++, stateful]<br/>Вычисляет бои"]
+    battles["Сервис боёв"]
+    tour["Сервис турниров"]
+    rating["Сервис рейтингов"]
+    replay["Сервис записей боёв"]
+    notif["Сервис уведомлений"]
+
+    t_cmd{{"game.commands<br/>ключ: game_id"}}
+    t_state{{"game.state<br/>ключ: game_id"}}
+    t_battle{{"battle.events<br/>ключ: battle_id"}}
+    t_result{{"battle.results<br/>ключ: battle_id"}}
+    t_tour{{"tournament.events<br/>ключ: tournament_id"}}
+
+    agw -->|"приказ Агента"| t_cmd --> game
+    game -->|"состояние боя"| t_state
+    t_state --> agw
+    t_state --> replay
+
+    battles -->|"BattleScheduled,<br/>BattleStartingSoon"| t_battle
+    t_battle --> game
+    t_battle --> notif
+
+    game -->|"BattleFinished"| t_result
+    t_result --> battles
+    t_result --> tour
+    t_result --> rating
+    t_result --> replay
+    t_result --> notif
+
+    tour -->|"TournamentInvitation,<br/>ApplicationDecided,<br/>TournamentFinished"| t_tour
+    t_tour --> notif
+    t_tour --> rating
+
+    classDef cont fill:#438dd5,stroke:#2e6295,color:#fff
+    classDef topic fill:#f5a623,stroke:#b87500,color:#000
+    class agw,game,battles,tour,rating,replay,notif cont
+    class t_cmd,t_state,t_battle,t_result,t_tour topic
