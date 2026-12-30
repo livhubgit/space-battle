@@ -3,13 +3,15 @@
 #include <string>
 
 #include "message_endpoint/GameRegistry.h"
+#include "auth/TokenVerifier.h"
 
 // Что получилось у endpoint с сообщением
 enum class HandleResult
 {
     Accepted,    // принято и поставлено в очередь игры
     BadMessage,  // сообщение не разобралось
-    UnknownGame  // игры с таким id нет
+    UnknownGame, // игры с таким id нет
+    Unauthorized // нет токена или он не прошёл проверку
 };
 
 // Принимает сообщение (строку), ничего не знает про Kafka или HTTP.
@@ -17,7 +19,7 @@ enum class HandleResult
 class Endpoint
 {
 public:
-    explicit Endpoint(GameRegistry &games);
+    Endpoint(GameRegistry &games, const ITokenVerifier &verifier);
 
     // Можно вызывать из нескольких потоков одновременно: внутри только чтение
     // реестра и потокобезопасный push в очередь.
@@ -25,4 +27,5 @@ public:
 
 private:
     GameRegistry &m_games;
+    const ITokenVerifier &m_verifier;
 };
