@@ -10,9 +10,9 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Клиент Kafka нужен для сборки (брокер в CI не нужен)
-      - name: Install Kafka client library
-        run: sudo apt-get update && sudo apt-get install -y librdkafka-dev pkg-config
+          # Клиент Kafka и OpenSSL (для JWT) нужны для сборки (брокер в CI не нужен)
+      - name: Install Kafka client library and OpenSSL
+        run: sudo apt-get update && sudo apt-get install -y librdkafka-dev libssl-dev pkg-config
 
       - name: Create venv with generator dependencies
         run: |

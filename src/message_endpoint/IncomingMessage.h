@@ -20,6 +20,7 @@ struct IncomingMessage
     std::string objectId;
     std::string operationId;
     nlohmann::json args;
+    std::string token; // игровой JWT; пустой, если поля нет
 };
 
 // Разбирает строку JSON в структуру.

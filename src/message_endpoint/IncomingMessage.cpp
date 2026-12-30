@@ -28,6 +28,10 @@ std::optional<IncomingMessage> ParseMessage(const std::string &text)
     msg.objectId = j.at("object_id").get<std::string>();
     msg.operationId = j.at("operation_id").get<std::string>();
 
+    // token необязателен для разбора: пустой или не строка отсеет проверка в Endpoint
+    if (HasString(j, "token"))
+    msg.token = j.at("token").get<std::string>();
+
     // args необязательны; если есть, должны быть объектом
     if (j.contains("args"))
     {

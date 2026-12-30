@@ -5,6 +5,7 @@
 //
 // Запуск:   game_server
 // Брокер:   переменная окружения KAFKA_BOOTSTRAP_SERVERS (по умолчанию localhost:9092)
+// Секрет:   переменная окружения JWT_SECRET (обязательна, та же, что у auth_service)
 // Остановка: Ctrl+C
 //
 // Здесь нет логики, только СБОРКА готовых деталей в рабочий сервер.
@@ -23,6 +24,7 @@
 #include <nlohmann/json.hpp>
 
 #include "Ioc/Ioc.h"
+#include "auth/JwtService.h"
 #include "scope/InitCommand.h"
 #include "commands/Command.h"
 #include "commands/HardStopCommand.h"
@@ -68,6 +70,13 @@ int main()
     // cd ......./space-battle/build
     // KAFKA_BOOTSTRAP_SERVERS=192.168.1.155:9092 ./game_server.exe
 
+    const char *secret = std::getenv("JWT_SECRET");
+    if (!secret || !*secret)
+    {
+        std::cerr << "Set the JWT_SECRET environment variable\n";
+        return 1;
+    }
+
     // настройка Ioc
     InitCommand().execute();
     auto scope = Ioc::Resolve<std::shared_ptr<Scope>>("IoC.Scope.Create", Args{});
@@ -111,7 +120,8 @@ int main()
 
     // Endpoint разбирает сообщения и раскладывает по играм.
     // KafkaConsumerAdapter читает топик и передаёт каждое сообщение в Endpoint.
-    Endpoint endpoint(games);
+    JwtService jwt(secret); // проверяет токены из входящих сообщений
+    Endpoint endpoint(games, jwt);
     KafkaConsumerAdapter kafka(brokers, "game.commands", "space-battle-server", endpoint);
     kafka.Start(); // с этого момента сообщения идут в игры
     std::cout << "Server started, Kafka: " << brokers << ", topic: game.commands\n";

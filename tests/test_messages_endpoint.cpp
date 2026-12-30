@@ -195,6 +195,14 @@ namespace
         void execute() override { m_counter += m_value; }
     };
 
+    // Замена настоящей проверки токена: пропускает всех.
+    // Эти тесты проверяют маршрутизацию, а не авторизацию.
+    class AllowAllVerifier : public ITokenVerifier
+    {
+    public:
+        bool Verify(const std::string &, const std::string &) const override { return true; }
+    };
+
     // Собрать сообщение в виде строки JSON
     std::string Msg(const std::string &game, const std::string &op, int value = 0)
     {
@@ -261,6 +269,7 @@ protected:
     }
 
     GameRegistry games;
+    AllowAllVerifier verifier;
     std::atomic<int> counter{0};
 };
 
@@ -272,7 +281,7 @@ TEST_F(EndpointTest, EndpointRoutesByGameIdAndRejectsBadInput)
     auto queue2 = std::make_shared<BlockingQueue>();
     games.Add("1", queue1);
     games.Add("2", queue2);
-    Endpoint endpoint(games);
+    Endpoint endpoint(games, verifier);
 
     EXPECT_EQ(endpoint.handle(Msg("2", "Add")), HandleResult::Accepted);
     EXPECT_TRUE(queue1->empty());                                              // чужая игра ничего не получила
@@ -336,7 +345,7 @@ TEST_F(EndpointTest, ConcurrentHandleLosesNothing)
 {
     auto queue = std::make_shared<BlockingQueue>();
     games.Add("1", queue);
-    Endpoint endpoint(games);
+    Endpoint endpoint(games, verifier);
 
     const int threadsCount = 4;
     const int perThread = 250;

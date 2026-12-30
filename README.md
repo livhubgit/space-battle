@@ -1,5 +1,110 @@
 # space-battle
 
+# комментарии к ДЗ 25 Микросервисная архитектура
+## Сервис авторизации
+
+
+## Как реализована авторизация
+
+```mermaid
+sequenceDiagram
+    participant A as Агент (игрок)
+    participant S as auth_service
+    participant K as Kafka
+    participant G as game_server
+
+    Note over S,G: у обоих один секрет JWT_SECRET
+
+    A->>S: 1. POST /auth/login (логин, пароль)
+    S-->>A: пользовательский токен
+    A->>S: 2. POST /battles (участники)
+    S-->>A: battle_id = 1
+    A->>S: 3. POST /battles/1/token
+    alt участник боя
+        S-->>A: игровой токен (game_id = 1)
+    else не участник
+        S-->>A: 403
+    end
+    A->>K: 4. приказ + token
+    K->>G: 5. доставка сообщения
+    G->>G: 6. проверка подписи, срока, game_id
+    alt токен подходит
+        G->>G: приказ в очередь игры
+    else не подходит
+        G->>G: Unauthorized, приказ отброшен
+    end
+```
+
+Запросы 2 и 3 идут с заголовком `Authorization: Bearer <пользовательский токен>`.
+
+`auth_service` это отдельный микросервис: выдаёт JWT. `game_server` проверяет их сам по общему
+секрету и к сервису авторизации не обращается.
+
+JWT это строка из трёх частей: заголовок, поля (claims) и подпись. Поля может прочитать кто угодно,
+но изменить без секрета нельзя: подпись не сойдётся. HS256 это подпись одним общим секретом.
+
+## Endpoints
+
+| Запрос | Тело | Ответ |
+|---|---|---|
+| `POST /auth/login` | `{"login":"alice","password":"alice123"}` | 200 `{"token"}`, 400, 401 |
+| `POST /battles` | `{"participants":["alice","bob"]}` | 201 `{"battle_id"}`, 400, 401 |
+| `POST /battles/{id}/token` | пусто | 200 `{"token"}`, 401, 403 (не участник), 404 (нет боя) |
+
+Запросы к `/battles` требуют заголовок `Authorization: Bearer <пользовательский токен>`.
+Организатор боя берётся из этого токена. Демо-пользователи: `alice/alice123`, `bob/bob123`,
+`carol/carol123`.
+
+## Claims
+
+| Claim | Значение |
+|---|---|
+| `iss` | `space-battle-auth` |
+| `aud` | `auth-service` (пользовательский) или `game-server` (игровой) |
+| `sub` | имя пользователя |
+| `iat`, `exp` | время выдачи и окончания (срок 1 час) |
+| `game_id` | только в игровом токене |
+
+## Запуск
+
+Секрет у обеих программ должен совпадать (для HS256 не короче 32 символов).
+
+Терминал 1 запускаем auth_service:
+
+```
+cd build
+JWT_SECRET=change-me-to-a-long-random-string-123 ./auth_service.exe
+```
+
+Терминал 2 запускаем game_server:
+
+```
+cd build
+JWT_SECRET=change-me-to-a-long-random-string-123 KAFKA_BOOTSTRAP_SERVERS=<IP брокер>:9092 ./game_server.exe
+```
+
+Терминал 3
+
+```
+# 1. вход: скопировать token из ответа
+curl -X POST http://127.0.0.1:8080/auth/login -d '{"login":"alice","password":"alice123"}'
+USER_TOKEN=<token из ответа>
+
+# 2. создать бой (первый получит id "1", он совпадает с демо-игрой на game_server)
+curl -X POST http://127.0.0.1:8080/battles -H "Authorization: Bearer $USER_TOKEN" -d '{"participants":["alice","bob"]}'
+
+# 3. получить игровой токен
+curl -X POST http://127.0.0.1:8080/battles/1/token -H "Authorization: Bearer $USER_TOKEN"
+```
+
+В консольном producer (команды запуска для кафки ниже, в «Запуск демонстрации»):
+
+```
+1:{"game_id":"1","object_id":"548","operation_id":"Print","args":{"text":"hello"},"token":"<игровой токен>"}
+```
+
+`game_server` выводит `[game] game 1: {"text":"hello"}`. Без токена, с изменённым токеном
+или с `"game_id":"2"` ничего напечатано не будет.
 
 # комментарии к ДЗ 19 Системы обмена сообщениями
 

@@ -22,6 +22,30 @@ FetchContent_Declare(
     )
 FetchContent_MakeAvailable(json)
 
+# ---------- JWT (нужен установленный OpenSSL) ----------
+set(JWT_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    jwt-cpp
+    URL https://github.com/Thalhammer/jwt-cpp/archive/refs/tags/v0.7.1.zip
+)
+FetchContent_MakeAvailable(jwt-cpp)
+
+# ---------- HTTP-сервер (только для auth_service) ----------
+# cpp-httplib это один заголовочный файл, поэтому скачиваем только его
+# (архив проекта может не распаковаться на Windows из-за имён файлов внутри).
+set(HTTPLIB_DIR "${CMAKE_BINARY_DIR}/httplib")
+if(NOT EXISTS "${HTTPLIB_DIR}/httplib.h")
+    file(DOWNLOAD
+        https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.18.7/httplib.h
+        "${HTTPLIB_DIR}/httplib.h"
+        STATUS _httplib_status)
+    list(GET _httplib_status 0 _httplib_code)
+    if(NOT _httplib_code EQUAL 0)
+        file(REMOVE "${HTTPLIB_DIR}/httplib.h")
+        message(FATAL_ERROR "Cannot download httplib.h: ${_httplib_status}")
+    endif()
+endif()
+
 # ---------- Генерация адаптеров ----------
 
 # 1. Выбираем Python для генератора: сначала venv проекта, иначе системный.
@@ -107,6 +131,18 @@ add_custom_target(clean_generated
     COMMENT "Removing generated adapter files")
 # ---------------------------------------
 
+# ---------- Библиотека авторизации ----------
+# Отдельно от space_battle: auth_service не зависит от кода игры и Kafka.
+add_library(
+  auth_core
+  src/auth/JwtService.cpp
+  src/auth/BattleStore.cpp
+  src/auth/AuthService.cpp
+)
+target_include_directories(auth_core PUBLIC src)
+target_link_libraries(auth_core PRIVATE jwt-cpp::jwt-cpp)
+
+
 # ---------- Библиотека проекта ----------
 # Сюда входят обычные исходники и сгенерированные адаптеры.
 # Генерированные файлы указаны как исходники, поэтому генерация запускается
@@ -163,7 +199,8 @@ pkg_check_modules(RDKAFKA_CPP REQUIRED IMPORTED_TARGET rdkafka++)
 target_link_libraries(space_battle PUBLIC
     PkgConfig::RDKAFKA_CPP
     nlohmann_json::nlohmann_json
-    Threads::Threads)
+    Threads::Threads
+    auth_core)
 
 
 
@@ -179,6 +216,7 @@ add_executable(
   tests/test_adapter_generator.cpp    # запускает сам скрипт-генератор
   tests/test_actor_threads.cpp
   tests/test_messages_endpoint.cpp
+  tests/test_auth.cpp
 )
 
 # Передаём в тесты пути как макросы препроцессора. Тест генератора запускает
@@ -192,6 +230,16 @@ target_compile_definitions(space_battle_tests PRIVATE
 
 add_executable(game_server src/game_server.cpp)
 target_link_libraries(game_server PRIVATE space_battle)
+
+add_executable(auth_service src/auth_service.cpp src/auth/HttpAuthServer.cpp)
+target_link_libraries(auth_service PRIVATE
+  auth_core nlohmann_json::nlohmann_json Threads::Threads)
+target_include_directories(auth_service SYSTEM PRIVATE "${HTTPLIB_DIR}")
+if(WIN32)
+  # cpp-httplib требует API Windows 10
+  target_compile_definitions(auth_service PRIVATE _WIN32_WINNT=0x0A00)
+  target_link_libraries(auth_service PRIVATE ws2_32)
+endif()
 
 target_link_libraries(space_battle_tests space_battle GTest::gmock_main Threads::Threads)
 
